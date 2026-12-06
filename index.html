@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הר הדר: מודל תלת־ממד, נוף הרים 61</title>
+<meta name="description" content="מודל תלת־ממד של הבית בנוף הרים 61, הר הדר, לפי תוכנית ההיתר: ארבעה מפלסים, גג קמור ותוכנית פיתוח מלאה, עם ייצוא להדפסה.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 26h24M7 26V14l9-7 9 7v12' fill='none' stroke='%232E2E2B' stroke-width='2.4'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --ink: #2E2E2B; --ink2: #6b6a64; --line: #e6e3dc; --bg: #ffffff; --soft: #f4f2ee;
+    --sel: #33332f; --accent: #b65a3c; --mark: #fff1a8; --ok: #4f7a43;
+    --gap: clamp(14px, 1.2vw, 24px);
+    --f0: clamp(11px, 0.66vw, 13px); --f1: clamp(12.5px, 0.78vw, 15px); --f2: clamp(15px, 1.05vw, 20px); --f3: clamp(20px, 1.7vw, 32px);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { font-family: "Assistant", "Rubik", "Heebo", "Segoe UI", Arial, sans-serif; color: var(--ink); background: var(--bg); overflow: hidden; font-size: var(--f1); }
+  b { font-weight: 600; }
+  /* סרגל עליון */
+  header { position: fixed; inset: 0 0 auto 0; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 var(--gap); background: #fff; box-shadow: 0 1px 0 var(--line); z-index: 10; }
+  #logo { width: 36px; height: 36px; border: 0; background: var(--soft); display: grid; place-items: center; cursor: pointer; transition: background .15s, transform .15s; }
+  #logo:hover { background: #ebe8e1; } #logo:active { transform: scale(.94); }
+  header h1 { font-size: var(--f2); font-weight: 400; letter-spacing: .01em; }
+  header h1 a { color: inherit; text-decoration: none; }
+  header h1 span { color: var(--ink2); font-weight: 300; }
+  header .meta { margin-inline-start: auto; color: var(--ink2); font-size: var(--f0); }
+  #aiMenu { position: fixed; top: 56px; right: var(--gap); background: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.12); min-width: 220px; padding: 6px; display: none; z-index: 20; }
+  #aiMenu.open { display: block; }
+  #aiMenu button { display: block; width: 100%; text-align: right; border: 0; background: none; padding: 9px 12px; font: inherit; color: var(--ink); cursor: pointer; }
+  #aiMenu button:hover { background: var(--soft); }
+  #aiMenu .ver { padding: 8px 12px 4px; color: var(--ink2); font-size: var(--f0); border-top: 1px solid var(--line); margin-top: 4px; }
+  /* פריסה: 2/3 מודל, 1/3 פאנל */
+  main { position: fixed; inset: 52px 0 0 0; display: grid; grid-template-columns: 1fr 2fr; }
+  aside { grid-column: 1; grid-row: 1; overflow-y: auto; padding: var(--gap); display: flex; flex-direction: column; gap: var(--gap); background: #fff; }
+  #view { grid-column: 2; grid-row: 1; position: relative; overflow: hidden; background: #f7f6f3; }
+  #view canvas { display: block; }
+  .labels { position: absolute; inset: 0; pointer-events: none; direction: ltr; }
+  .lvl-label > div { direction: rtl; background: rgba(255,255,255,.94); padding: 3px 9px; font-size: var(--f0); white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.1); display: flex; gap: 8px; transform: translateX(58%); }
+  .lvl-label span { color: var(--ink2); direction: ltr; }
+  .north3d { width: 24px; height: 24px; display: grid; place-items: center; background: var(--ink); color: #fff; font-size: 12px; border-radius: 50%; }
+  /* שכבת מידע על המודל */
+  .hud { position: absolute; pointer-events: none; }
+  .hud-title { top: var(--gap); right: var(--gap); max-width: 46%; }
+  .hud-title .k { font-size: var(--f0); color: var(--ink2); letter-spacing: .04em; }
+  .hud-title h2 { font-size: var(--f3); font-weight: 300; line-height: 1.15; margin-top: 2px; }
+  .hud-title p { color: var(--ink2); margin-top: 6px; font-size: var(--f1); }
+  .hud-compass { bottom: var(--gap); left: var(--gap); width: 54px; height: 54px; background: rgba(255,255,255,.9); border-radius: 50%; display: grid; place-items: center; box-shadow: 0 1px 6px rgba(0,0,0,.08); }
+  #compass { width: 34px; height: 34px; transition: none; }
+  .hud-views { pointer-events: auto; bottom: var(--gap); right: var(--gap); display: flex; gap: 6px; }
+  .hud-hint { bottom: calc(var(--gap) + 52px); right: var(--gap); color: var(--ink2); font-size: var(--f0); }
+  /* פאנל */
+  .sec h3 { font-size: var(--f0); font-weight: 600; color: var(--ink2); letter-spacing: .05em; margin-bottom: 8px; }
+  .insight { font-size: var(--f2); font-weight: 300; line-height: 1.35; }
+  .insight mark { background: var(--mark); padding: 0 3px; }
+  .btn { border: 0; background: var(--soft); color: var(--ink); font: inherit; padding: 9px 12px; cursor: pointer; transition: background .15s, transform .1s, box-shadow .15s; }
+  .btn:hover { background: #ebe8e1; } .btn:active { transform: scale(.97); }
+  .btn.on { background: var(--sel); color: #fff; }
+  .btn.primary { background: var(--ink); color: #fff; } .btn.primary:hover { background: #45443f; }
+  .views { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .views .btn { padding: 8px 4px; font-size: var(--f0); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .views svg { width: 22px; height: 22px; }
+  .lvl-row { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; margin-bottom: 4px; }
+  .tog { border: 0; background: var(--soft); font: inherit; color: var(--ink2); text-align: right; padding: 8px 10px; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: background .15s; }
+  .tog i { width: 14px; height: 14px; background: #fff; box-shadow: inset 0 0 0 1.5px #b9b6ad; display: inline-block; }
+  .tog.on { color: var(--ink); } .tog.on i { background: var(--sel); box-shadow: none; }
+  .tog:hover { background: #ebe8e1; }
+  .elev { font-size: var(--f0); color: var(--ink2); direction: ltr; min-width: 48px; text-align: left; }
+  .mini { border: 0; background: none; font: inherit; font-size: var(--f0); color: var(--ink2); padding: 6px 8px; cursor: pointer; }
+  .mini:hover { background: var(--soft); } .mini.on { background: var(--sel); color: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type=range] { flex: 1; accent-color: var(--sel); }
+  .layers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .seg { display: inline-flex; } .seg .btn { padding: 6px 10px; font-size: var(--f0); }
+  #legend { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+  .lg { display: flex; align-items: center; gap: 8px; font-size: var(--f0); }
+  .sw { width: 16px; height: 16px; flex: none; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  #pick { background: var(--soft); padding: 10px 12px; font-size: var(--f1); line-height: 1.5; min-height: 64px; }
+  .pick-meta { margin-top: 4px; color: var(--ink2); font-size: var(--f0); display: flex; gap: 6px; align-items: center; }
+  .muted { color: var(--ink2); }
+  select { font: inherit; border: 0; background: var(--soft); padding: 8px; color: var(--ink); }
+  .note { font-size: var(--f0); color: var(--ink2); line-height: 1.5; }
+  details summary { cursor: pointer; font-size: var(--f0); font-weight: 600; color: var(--ink2); letter-spacing: .05em; }
+  .facts { margin-top: 8px; font-size: var(--f0); line-height: 1.55; display: grid; gap: 6px; }
+  .facts .tag { display: inline-block; padding: 0 6px; margin-inline-end: 6px; font-weight: 600; }
+  .t-fact { background: #e3eedc; } .t-est { background: var(--mark); } .t-asm { background: #f3dcd3; }
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    main { position: static; display: flex; flex-direction: column; padding-top: 52px; }
+    #view { height: 68vh; order: -1; }
+    .hud-title { max-width: 80%; }
+  }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<header>
+  <button id="logo" title="תפריט" aria-label="תפריט">
+    <svg viewBox="0 0 32 32" width="22" height="22"><path d="M4 26h24M7 26V14l9-7 9 7v12M13 26v-6h6v6" fill="none" stroke="#2E2E2B" stroke-width="2"/></svg>
+  </button>
+  <h1><a href="./">הר הדר <span>· נוף הרים 61, מודל תלת־ממד</span></a></h1>
+  <div class="meta">לפי גיליון הגשה A, היתר 18.06.2016</div>
+</header>
+<div id="aiMenu" role="menu">
+  <button data-act="reset">איפוס מבט וקומות</button>
+  <button data-act="png">שמירת תמונה של המבט</button>
+  <button data-act="stl">הורדת STL להדפסה</button>
+  <div class="ver">גרסה <span id="ver"></span></div>
+</div>
+
+<main>
+  <section id="view">
+    <div class="hud hud-title">
+      <div class="k">נוף הרים 61 · הר הדר</div>
+      <h2>ארבעה מפלסים מתחת לגג קמור אחד</h2>
+      <p>שתי יחידות דיור, <b>828.10 עד 840.00</b>, על מגרש שיורד <b>3.7 מ'</b> לרחוב.</p>
+    </div>
+    <div class="hud hud-hint">גרירה לסיבוב · גלגלת לזום · לחיצה על רכיב לפרטים</div>
+    <div class="hud hud-compass" title="צפון">
+      <svg id="compass" viewBox="0 0 34 34"><path d="M17 3l6 16h-12z" fill="#2E2E2B"/><path d="M17 31l-6-12h12z" fill="#cfcac0"/><text x="17" y="15.5" font-size="7" text-anchor="middle" fill="#fff" font-family="Arial">N</text></svg>
+    </div>
+  </section>
+
+  <aside>
+    <div class="sec">
+      <p class="insight">המבנה <mark>נחתך לקומות</mark> כמו מודל אדריכלי: כל מפלס נפרד, עם התוכנית שלו על החתך.</p>
+    </div>
+
+    <div class="sec">
+      <h3>מבט</h3>
+      <div class="views">
+        <button class="btn" data-view="top"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="1"/></svg>על</button>
+        <button class="btn" data-view="iso"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>איזומטרי</button>
+        <button class="btn" data-view="street"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 20v-9l6-5 6 5v9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 20v-4h4v4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>רחוב</button>
+        <button class="btn" data-view="south"><svg viewBox="0 0 24 24"><path d="M3 20h18M4 20v-8h16v8M4 12c3-4 13-4 16 0" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>דרום</button>
+        <button class="btn" data-view="persp"><svg viewBox="0 0 24 24"><path d="M3 18l9-12 9 12z M12 6v12" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>פרספקטיבה</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>קומות</h3>
+      <div id="levels"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" id="sepBtn">הפרד את הקומות</button>
+        <input type="range" id="explode" min="0" max="6" step="0.1" value="0" aria-label="מרווח בין הקומות">
+        <span id="explodeVal" class="note">צמודות</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span class="note">תוכנית על החתך</span>
+        <span class="seg"><button class="btn on" data-plans="auto">כשמופרד</button><button class="btn" data-plans="on">תמיד</button><button class="btn" data-plans="off">בלי</button></span>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>שכבות</h3>
+      <div class="layers">
+        <button class="tog on" data-layer="dev"><i></i>תוכנית פיתוח</button>
+        <button class="tog on" data-layer="plants"><i></i>נטיעות (איור)</button>
+        <button class="tog on" data-layer="windows"><i></i>חלונות ושערים</button>
+        <button class="tog on" data-layer="context"><i></i>רחוב ועצי רחוב</button>
+        <button class="tog on" data-layer="edges"><i></i>קווי מתאר</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>רכיב נבחר</h3>
+      <div id="pick"><span class="muted">לחיצה על רכיב במודל מציגה את החומר, המפלס והגובה שלו.</span></div>
+    </div>
+
+    <div class="sec">
+      <h3>מקרא חומרים</h3>
+      <div id="legend"></div>
+    </div>
+
+    <div class="sec">
+      <h3>הדפסת תלת־ממד</h3>
+      <div class="row">
+        <select id="scale" aria-label="קנה מידה">
+          <option value="100">1:100</option>
+          <option value="200" selected>1:200</option>
+          <option value="250">1:250</option>
+          <option value="500">1:500</option>
+        </select>
+        <button class="btn primary" id="stlAll">STL שלם</button>
+        <button class="btn" id="stlParts">STL לכל קומה</button>
+      </div>
+      <p class="note" id="scaleNote" style="margin-top:6px"></p>
+      <p class="note" id="exportNote"></p>
+    </div>
+
+    <details class="sec">
+      <summary>מה עובדה, מה הערכה ומה הנחה</summary>
+      <div class="facts">
+        <div><span class="tag t-fact">עובדה</span>מפלסים 828.10, 831.00, 834.38, 837.50, 838.54, 840.00, גגות רעפי חרס, חיפוי אבן טבעית מרובעת מסותתת: מתוך החתכים והחזיתות.</div>
+        <div><span class="tag t-est">הערכה</span>קונטור המבנה, המגרש, המדרגות והחניות נמדדו מהגיליון בקנ"מ 1:100. דיוק של 10 עד 20 ס"מ.</div>
+        <div><span class="tag t-est">הערכה</span>מיקום החלונות מקורב לפי החזיתות, לא נמדד חלון־חלון.</div>
+        <div><span class="tag t-asm">הנחה</span>הדק ברוחב 1.40 סביב המבנה, ופרופיל הקשת של הגג פרבולי בין 7.54 ל-9.00.</div>
+        <div><span class="tag t-asm">הנחה</span>העצים והשיחים בגינה הם איור. רק שני עצי הרחוב מסומנים בתוכנית.</div>
+        <div><span class="tag t-asm">הנחה</span>צפון בתחתית התוכנית, לפי הכותרות "חזית לרחוב, חזית מערב" ו"חזית דרום".</div>
+      </div>
+    </details>
+  </aside>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
