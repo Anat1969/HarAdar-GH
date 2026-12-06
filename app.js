@@ -3,12 +3,12 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { STLExporter } from './vendor/STLExporter.js';
 import { CSS2DRenderer, CSS2DObject } from './vendor/CSS2DRenderer.js';
 import {
-  P, PARTY_Y, CORE_HALF, LOT, TERRACE, LEVELS, PLAN_FRAME, OPENINGS, TREES, SHRUBS, ZERO_ABS,
+  LOT, BASE_ALL, ENT_ALL, UP_ALL, PARTY_Y, CARPORTS, OPENINGS, ROOF, LEVELS, PLAN_FRAME, SITE, STAIRS, TREES, SHRUBS, ZERO_ABS,
 } from './model.js';
 
 const CX = 20, CY = 14; // מרכז המגרש בעולם
 const W = (x, y) => [x - CX, y - CY];
-const VERSION = '1.0 · 06.12.2026';
+const VERSION = '2.0 · 06.12.2026';
 
 /* ---------- חומרים ---------- */
 function canvasTex(draw, size = 256) {
@@ -73,6 +73,7 @@ mat('lawn', 'ערוגות וגינה', '#9db077');
 mat('veg', 'צמחייה וגג ירוק', '#6f8f52');
 mat('wall', 'קירות פיתוח וגדרות', '#c4b596', { map: stoneTex });
 mat('earth', 'קרקע (חתך)', '#9a856b');
+mat('ground', 'קרקע טבעית, שביל ומגרשים שכנים', '#cdc3ab');
 mat('tree', 'עצים ושיחים', '#5d7d45', { roughness: 1 });
 mat('street', 'מדרכה וכביש', '#a3a29d');
 mat('trunk', 'גזע', '#7a5b3e', {}, false);
@@ -154,32 +155,6 @@ function gridSolid(nu, nv, fn, topMat, sideMat, botMat) {
   return new THREE.Mesh(geo, [topMat, sideMat, botMat || sideMat]);
 }
 
-/* ---------- פונקציות קונטור ---------- */
-const lerp = (a, b, t) => a + (b - a) * t;
-const [A, Bp, C, D, E, F] = P;
-const yTop = (x) => A[1] + (x - A[0]) * (Bp[1] - A[1]) / (Bp[0] - A[0]);
-const yBot = (x) => (x < D[0] ? D[1] : D[1] + (x - D[0]) * (C[1] - D[1]) / (C[0] - D[0]));
-const xEast = (y) => (y <= F[1] ? A[0] + (y - A[1]) * (F[0] - A[0]) / (F[1] - A[1]) : D[0]);
-const xWest = (y) => Bp[0] + (y - Bp[1]) * (C[0] - Bp[0]) / (C[1] - Bp[1]);
-// פרופיל הקשת: שטוח 9.00 ברצועת הליבה, יורד ל-7.54 בקיר החיצוני
-function vaultH(d, Wd) {
-  if (d <= CORE_HALF) return 9.0;
-  const tt = (d - CORE_HALF) / (Wd - CORE_HALF);
-  return 9.0 - 1.46 * tt * tt;
-}
-function vaultPoint(side, u, dFn, ext) {
-  let x = 20, y = PARTY_Y, d = 0, Wd = 1;
-  for (let k = 0; k < 4; k++) {
-    Wd = Math.abs((side < 0 ? yTop(x) : yBot(x)) - PARTY_Y);
-    d = dFn(Wd);
-    y = PARTY_Y + side * d;
-    const yc = side < 0 ? Math.max(y, A[1]) : Math.min(y, D[1]);
-    const xa = xEast(Math.min(Math.max(yc, A[1]), D[1])) - ext, xb = xWest(yc) + ext;
-    x = lerp(xa, xb, u);
-  }
-  return { x, y, d, Wd };
-}
-
 /* ---------- הסצנה ---------- */
 const view = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -204,7 +179,7 @@ scene.add(sun);
 const fill = new THREE.DirectionalLight('#e8eef5', 0.45); fill.position.set(30, 20, 25); scene.add(fill);
 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.12 }));
-ground.rotation.x = -Math.PI / 2; ground.position.y = -4.02; ground.receiveShadow = true; scene.add(ground);
+ground.rotation.x = -Math.PI / 2; ground.position.y = SITE.base - 0.02; ground.receiveShadow = true; scene.add(ground);
 
 const root = new THREE.Group(); scene.add(root);
 const groups = {};
@@ -224,7 +199,44 @@ function edges(mesh, groupKey, angle = 28) {
 }
 const lineMat = new THREE.LineBasicMaterial({ color: '#3a3833', transparent: true, opacity: 0.45 });
 
-/* --- מפלסי המבנה --- */
+/* ---------- כלי גיאומטריה בתוכנית ---------- */
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function polyArea(poly) { let a = 0; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }); return a / 2; }
+function pip([x, y], poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function segDist([x, y], [ax, ay], [bx, by]) {
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  const t = clamp(((x - ax) * dx + (y - ay) * dy) / L2, 0, 1);
+  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+}
+function polyDist(p, poly) { let d = Infinity; poly.forEach((a, i) => { d = Math.min(d, segDist(p, a, poly[(i + 1) % poly.length])); }); return d; }
+// גזירת מצולע בין שני קווים אנכיים x=x0..x1
+function clipX(poly, x0, x1) {
+  const cut = (pts, keep, xc) => {
+    const out = [];
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      const ip = keep(p[0]), iq = keep(q[0]);
+      if (ip) out.push(p);
+      if (ip !== iq) { const t = (xc - p[0]) / (q[0] - p[0]); out.push([xc, lerp(p[1], q[1], t)]); }
+    });
+    return out;
+  };
+  let r = cut(poly, (x) => x >= x0, x0);
+  return cut(r, (x) => x <= x1, x1);
+}
+const lineY = ([a, b]) => (x) => a[1] + (x - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
+
+/* ---------- רכיבי בניין חלולים ---------- */
+const cutMat = mat('cap', 'חתך', '#e9e2d2', {}, false);
+const levelCaps = [];
 const planMats = {};
 const texLoader = new THREE.TextureLoader();
 LEVELS.forEach((L) => {
@@ -236,172 +248,292 @@ LEVELS.forEach((L) => {
   t.offset.set((CX - f.x0) / f.w, 1 - (CY - f.y0) / f.h);
   planMats[L.id] = new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, color: '#fbf8f1' });
 });
-const capPlain = mat('cap', 'חתך מפלס', '#e9e2d2', {}, false);
-const levelCaps = [];
-function levelBlock(id, poly, y0, y1, info, sideMat = M.stone) {
-  const m = prism(poly, y0, y1, capPlain, sideMat);
-  levelCaps.push({ mesh: m, id });
+function slab(id, poly, y0, y1, info, planId) {
+  const m = prism(poly, y0, y1, cutMat, M.stone);
+  if (planId) levelCaps.push({ mesh: m, id: planId });
   add(id, m, info); edges(m, id);
   return m;
 }
-
-const lv = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
-// מרתף: קונטור המבנה ובלוק החניות המקורות לכיוון הרחוב
-levelBlock('basement', P, -3.2, 0.0, { t: 'מרתף', d: 'מפלס −2.90 = 828.10, מחסנים ומרתף לשתי היחידות' });
-levelBlock('basement', [[30.2, 7.6], [35.5, 7.6], [35.5, 20.6], [30.8, 20.6]], -4.0, -0.12,
-  { t: 'חניות מקורות', d: 'שתי חניות, 40 ו-36.5 מ"ר, בגובה הרחוב. מעליהן גג ירוק ודק' });
-levelBlock('entrance', P, 0.0, 3.38, { t: 'מפלס כניסה', d: '0.00 = 831.00, סלון, מטבח ופינת אוכל בכל יחידה. גובה 3.38' });
-levelBlock('upper', P, 3.38, 6.5, { t: 'מפלס חדרים', d: '3.38 = 834.38, חדרי שינה ורחצה. גובה 3.12' });
-levelBlock('attic', P, 6.5, 7.54, { t: 'עליית גג', d: '6.50 = 837.50, מעקה אבן עד 7.54 = 838.54' });
-
-// גג: מילוי מתחת לקשת וקליפת רעפים, לכל יחידה
-[-1, 1].forEach((side) => {
-  const nu = 40, nv = 24;
-  const mass = gridSolid(nu, nv, (i, j) => {
-    const p = vaultPoint(side, i / nu, (Wd) => (j / nv) * Wd, 0);
-    return { x: p.x, y: p.y, top: vaultH(p.d, p.Wd), bot: 7.54 };
-  }, M.flat, M.stone);
-  add('roof', mass, { t: 'גוף עליית הגג', d: 'גג שטוח +9.00 = 840.00 ברצועת הליבה' });
-  edges(mass, 'roof', 35);
-  const shell = gridSolid(nu, nv, (i, j) => {
-    const p = vaultPoint(side, i / nu, (Wd) => CORE_HALF + (j / nv) * (Wd + 0.6 - CORE_HALF), 0.35);
-    const h = vaultH(p.d, p.Wd);
-    return { x: p.x, y: p.y, top: h + 0.16, bot: h - 0.06, u: p.x, v: p.d * 1.15 };
-  }, M.tile, M.tile);
-  add('roof', shell, { t: 'גג רעפי חרס קמור', d: 'מ-7.54 = 838.54 בקיר החיצוני עד 9.00 = 840.00. הטלה 60 ס"מ' });
-  edges(shell, 'roof', 35);
-});
-// ארובות
-[[23.2, 13.45], [24.4, 14.15]].forEach(([x, y]) => {
-  const m = box(x - 0.3, x + 0.3, y - 0.3, y + 0.3, 8.9, 10.14, M.flat);
-  add('roof', m, { t: 'ארובה', d: 'עד 10.14 = 841.14' }); edges(m, 'roof');
-});
-
-/* --- פתחים --- */
-function edgeFrame(k) {
-  const p = P[k], q = P[(k + 1) % P.length];
-  const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
-  // נורמל חיצוני: הקונטור עם כיוון השעון בתוכנית, לכן (dy,-dx) כלפי חוץ
-  let area = 0; P.forEach((a, i) => { const b = P[(i + 1) % P.length]; area += a[0] * b[1] - b[0] * a[1]; });
-  const s = area > 0 ? -1 : 1;
-  return { p, ux: dx / len, uy: dy / len, nx: s * dy / len * -1, ny: s * -dx / len * -1, len };
+function quadPrism(id, quad, y0, y1, material, info, edgeLines = true) {
+  const m = prism(quad, y0, y1, material, material);
+  add(id, m, info); if (edgeLines) edges(m, id);
+  return m;
 }
-function addOpening(levelId, o, base) {
-  const f = edgeFrame(o.edge);
-  const cx = f.p[0] + f.ux * o.t + f.nx * 0.03, cy = f.p[1] + f.uy * o.t + f.ny * 0.03;
-  const g = new THREE.BoxGeometry(o.w, o.h, 0.09);
-  const m = new THREE.Mesh(g, M.glass);
-  const [X, Z] = W(cx, cy);
-  m.position.set(X, base + o.s + o.h / 2, Z);
-  m.rotation.y = Math.atan2(-f.uy, f.ux);
-  add(levelId, m, { t: 'פתח', d: `רוחב ${o.w.toFixed(2)}, גובה ${o.h.toFixed(2)}. מיקום מקורב לפי החזיתות` });
-  windowsGroup.push(m);
+// קיר בודד p→q, עובי t לכיוון n (פנימה), עם פתחים
+function wallEdge(id, p, q, n, t, y0, y1, ops, info, sideMat = M.stone) {
+  const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L];
+  const at = (s) => [p[0] + u[0] * s, p[1] + u[1] * s];
+  const piece = (ta, tb, ya, yb) => {
+    if (tb - ta < 0.01 || yb - ya < 0.01) return;
+    const a = at(ta), b = at(tb);
+    const quad = [a, b, [b[0] + n[0] * t, b[1] + n[1] * t], [a[0] + n[0] * t, a[1] + n[1] * t]];
+    const m = prism(quad, ya, yb, cutMat, sideMat);
+    add(id, m, info); edges(m, id);
+  };
+  const proj = (c) => (c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1];
+  const mine = [];
+  (ops || []).forEach((o) => {
+    const mid = [(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2];
+    const perp = Math.abs((mid[0] - p[0]) * u[1] - (mid[1] - p[1]) * u[0]);
+    const tm = proj(mid);
+    if (perp < 0.35 && tm > 0 && tm < L) {
+      const t0 = clamp(Math.min(proj(o.a), proj(o.b)), 0, L), t1 = clamp(Math.max(proj(o.a), proj(o.b)), 0, L);
+      mine.push({ t0, t1, s: o.s, h: o.h });
+    }
+  });
+  mine.sort((a, b) => a.t0 - b.t0);
+  let cur = 0;
+  mine.forEach((o) => {
+    piece(cur, o.t0, y0, y1);
+    piece(o.t0, o.t1, y0, y0 + o.s);
+    piece(o.t0, o.t1, Math.min(y1, y0 + o.s + o.h), y1);
+    // זיגוג במרכז עובי הקיר
+    const a = at(o.t0), b = at(o.t1), k0 = t / 2 - 0.03, k1 = t / 2 + 0.03;
+    const gq = [[a[0] + n[0] * k0, a[1] + n[1] * k0], [b[0] + n[0] * k0, b[1] + n[1] * k0], [b[0] + n[0] * k1, b[1] + n[1] * k1], [a[0] + n[0] * k1, a[1] + n[1] * k1]];
+    if (o.noGlass) { cur = Math.max(cur, o.t1); return; }
+    const g = prism(gq, y0 + o.s, Math.min(y1, y0 + o.s + o.h), M.glass, M.glass);
+    add(id, g, { t: 'פתח', d: `רוחב ${(o.t1 - o.t0).toFixed(2)} מ', אדן ${o.s.toFixed(2)}, גובה ${o.h.toFixed(2)}. מיקום מהתוכנית, גובה מהחזיתות` });
+    windowsGroup.push(g);
+    cur = Math.max(cur, o.t1);
+  });
+  piece(cur, L, y0, y1);
 }
-OPENINGS.entrance.forEach((o) => addOpening('entrance', o, 0.0));
-OPENINGS.upper.forEach((o) => addOpening('upper', o, 3.38));
-// חלונות בקצוות רצועת הליבה בעליית הגג
-[[xWest(13.0) + 0.03, 13.0], [xWest(14.6) + 0.03, 14.6], [xEast(13.0) - 0.03, 13.0], [xEast(14.6) - 0.03, 14.6]].forEach(([x, y]) => {
-  const m = box(x - 0.05, x + 0.05, y - 0.4, y + 0.4, 7.75, 8.75, M.glass);
-  add('roof', m, { t: 'חלון עליית גג', d: 'בקצה רצועת הליבה' }); windowsGroup.push(m);
-});
-// שערי חניה ודלת בחזית לרחוב
-[[8.1, 11.7, -3.25, -1.0, 'שער חניה דרומית'], [15.7, 19.8, -2.9, -0.65, 'שער חניה צפונית'], [13.0, 14.0, -3.35, -1.25, 'דלת מעבר']].forEach(([y0, y1, Y0, Y1, t]) => {
-  const m = box(35.5, 35.58, y0, y1, Y0, Y1, M.door);
-  add('basement', m, { t, d: 'בחזית לרחוב' }); windowsGroup.push(m);
-});
-
-/* --- פיתוח --- */
-function offsetPoly(poly, dist) {
-  let area = 0; poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length]; area += a[0] * b[1] - b[0] * a[1]; });
-  const s = area > 0 ? 1 : -1;
-  const n = poly.length, lines = [];
-  for (let i = 0; i < n; i++) {
-    const p = poly[i], q = poly[(i + 1) % n];
-    const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy);
-    const nx = s * dy / L, ny = -s * dx / L;
-    lines.push([[p[0] + nx * dist, p[1] + ny * dist], [dx, dy]]);
-  }
-  return lines.map((l1, i) => {
-    const l0 = lines[(i - 1 + n) % n];
-    const [p0, d0] = l0, [p1, d1] = l1;
-    const den = d0[0] * d1[1] - d0[1] * d1[0];
-    const t = ((p1[0] - p0[0]) * d1[1] - (p1[1] - p0[1]) * d1[0]) / den;
-    return [p0[0] + d0[0] * t, p0[1] + d0[1] * t];
+function wallRing(id, ring, t, y0, y1, ops, info, sideMat) {
+  const s = polyArea(ring) > 0 ? 1 : -1;
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length];
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const n = [-s * (q[1] - p[1]) / L, s * (q[0] - p[0]) / L];
+    wallEdge(id, p, q, n, t, y0, y1, ops, info, sideMat);
   });
 }
-const terrace = prism(TERRACE, -4.0, -0.08, M.lawn, M.earth);
-add('dev', terrace, { t: 'גינה ומילוי', d: 'משטח גינה 830.98 עם ערוגות. הצד החשוף הוא חתך הקרקע' });
-edges(terrace, 'dev');
-// דק סביב המבנה
-const deckOuter = offsetPoly(P, 1.4);
-const deck = prism(deckOuter, -0.1, -0.02, M.deck, M.deck, [P.slice().reverse()]);
-add('dev', deck, { t: 'דק עץ', d: 'רצועה ברוחב כ-1.40 סביב המבנה, −0.02 = 830.98' }); edges(deck, 'dev');
-// גג ירוק מעל החניות
-const greenRoof = box(30.2, 35.5, 7.6, 20.6, -0.12, -0.06, M.veg);
-add('dev', greenRoof, { t: 'גג ירוק', d: 'מעל החניות המקורות, 830.98' });
-// מעקה זכוכית בשפת גג החניות
-const rail = box(35.42, 35.5, 7.6, 20.6, -0.06, 1.04, M.rail); rail.castShadow = false;
-add('dev', rail, { t: 'מעקה זכוכית', d: 'עד +1.04 = 832.04' });
-// רצועות צמחייה לאורך קו הקיר המשותף
-[[3.3, 8.6], [31.8, 35.4]].forEach(([x0, x1]) => {
-  const m = box(x0, x1, 13.45, 14.2, -0.1, 0.05, M.veg);
-  add('dev', m, { t: 'רצועת צמחייה', d: 'בקו ההפרדה בין שתי היחידות' });
-});
-// שבילים מרוצפים מראש המדרגות אל הדק
-[[22.4, 24.0, 4.28, 6.7], [24.4, 27.0, 22.0, 24.3]].forEach(([x0, x1, y0, y1]) => {
-  const m = box(x0, x1, y0, y1, -0.1, -0.03, M.pave);
-  add('dev', m, { t: 'שביל מרוצף', d: 'מראש המדרגות אל הדק' }); edges(m, 'dev');
-});
-// משטחי חניה ברחוב
-const nePocket = prism([[30.2, 3.37], [35.4, 3.6], [35.5, 7.6], [30.2, 7.6]], -4.0, -3.75, M.pave, M.earth);
-add('dev', nePocket, { t: 'משטח חניה דרומי', d: '−3.75 = 827.25' }); edges(nePocket, 'dev');
-const sePocket = prism([[30.9, 20.6], [36.1, 20.6], [36.2, 23.85], [30.9, 24.2]], -4.0, -2.9, M.pave, M.earth);
-add('dev', sePocket, { t: 'משטח חניה צפוני', d: '−2.90 = 828.10' }); edges(sePocket, 'dev');
-// מדרגות
-function stairs(xBottom, xTop, y0, y1, Ybottom, Ytop, n, info) {
-  const g = new THREE.Group();
-  const rise = (Ytop - Ybottom) / n, run = (xBottom - xTop) / n;
-  const geos = [];
-  for (let k = 1; k <= n; k++) {
-    const xa = xBottom - k * run, xb = xBottom - (k - 1) * run;
-    const m = box(xa, xb, y0, y1, -4.0, Ybottom + k * rise, M.stairs);
-    add('dev', m, info); edges(m, 'dev');
-  }
-}
-stairs(30.2, 24.0, 4.28, 6.0, -3.75, -0.02, 22, { t: 'מדרגות דרומיות', d: 'מהרחוב 827.25 אל הגינה 830.98, 22 רומים' });
-stairs(30.9, 27.0, 23.05, 24.2, -2.9, -0.02, 17, { t: 'מדרגות צפוניות', d: 'מהחניה 828.10 אל הגינה 830.98, 17 רומים' });
-// קירות וגדרות בגבול המגרש
-function wallLine(p, q, thick, top, info) {
-  const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy);
-  const nx = -dy / L * thick, ny = dx / L * thick;
-  const poly = [p, q, [q[0] + nx, q[1] + ny], [p[0] + nx, p[1] + ny]];
-  const m = prism(poly, -4.0, top, M.wall, M.wall);
-  add('dev', m, info); edges(m, 'dev');
-}
-const lotEdge = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
-wallLine(LOT[4], LOT[0], 0.3, 2.43, { t: 'קיר פיתוח מזרחי', d: 'עד +2.43 = 833.43, לכיוון השביל' });
-wallLine(LOT[3], LOT[4], 0.3, 2.43, { t: 'קיר פיתוח מזרחי', d: 'עד +2.43 = 833.43' });
-const s1 = lotEdge(LOT[0], LOT[1], 0.42);
-wallLine(LOT[0], s1, -0.3, 2.43, { t: 'גדר קיר דרומית', d: 'עד +2.43 = 833.43' });
-wallLine(s1, LOT[1], -0.3, 1.2, { t: 'גדר דרומית', d: 'עד +1.20 = 832.20' });
-const n1 = lotEdge(LOT[3], LOT[2], 0.36);
-wallLine(LOT[3], n1, -0.3, 2.43, { t: 'גדר קיר צפונית', d: 'עד +2.43 = 833.43' });
-wallLine(n1, LOT[2], -0.3, 1.2, { t: 'גדר צפונית', d: 'עד +1.20 = 832.20' });
+const partyWall = (id, x0, x1, y0, y1, info) => quadPrism(id, [[x0, PARTY_Y - 0.1], [x1, PARTY_Y - 0.1], [x1, PARTY_Y + 0.1], [x0, PARTY_Y + 0.1]], y0, y1, M.stone, info);
 
-/* --- הקשר: מדרכה, כביש, עמוד תאורה --- */
-const walk = box(35.5, 38.0, -1, 29, -4.0, -3.6, M.street);
-add('context', walk, { t: 'מדרכה', d: 'רחוב נוף הרים' }); edges(walk, 'context');
-const road = box(38.0, 45.0, -1, 29, -4.0, -3.72, M.asphalt);
-add('context', road, { t: 'כביש', d: 'רחוב נוף הרים' });
-const pole = box(36.7, 36.85, 14.9, 15.05, -3.6, 1.2, M.door);
+/* --- מרתף --- */
+slab('basement', BASE_ALL, -3.1, -2.9, { t: 'רצפת מרתף', d: '−2.90 = 828.10' }, 'basement');
+wallRing('basement', BASE_ALL, 0.3, -2.9, -0.2, [], { t: 'קירות מרתף', d: 'מתחת למפלס הגינה. היחידה הדרומית נגמרת ב-x=28.22, לפניה החניה' });
+partyWall('basement', 11.45, 28.25, -2.9, -0.2, { t: 'קיר משותף', d: 'בין שתי היחידות' });
+
+/* --- מפלס כניסה --- */
+slab('entrance', ENT_ALL, -0.2, 0.0, { t: 'רצפת מפלס הכניסה', d: '0.00 = 831.00' }, 'entrance');
+wallRing('entrance', ENT_ALL, 0.3, 0.0, 3.18, OPENINGS.entrance, { t: 'קיר חוץ, מפלס כניסה', d: 'חיפוי אבן טבעית. היחידה הצפונית נסוגה ל-x=30.11 ויוצרת מרפסת מקורה' });
+partyWall('entrance', 11.45, 30.3, 0.0, 3.18, { t: 'קיר משותף', d: 'בין שתי היחידות' });
+
+/* --- מפלס חדרים --- */
+slab('upper', UP_ALL, 3.18, 3.38, { t: 'רצפת מפלס החדרים', d: '+3.38 = 834.38. בולטת מעל המרפסת המקורה' }, 'upper');
+wallRing('upper', UP_ALL, 0.3, 3.38, 6.3, OPENINGS.upper, { t: 'קיר חוץ, מפלס חדרים', d: 'קיר הרחוב של הצפונית משופע ובולט עד 86 ס"מ מעל המרפסת' });
+partyWall('upper', 11.45, 30.6, 3.38, 6.3, { t: 'קיר משותף', d: 'בין שתי היחידות' });
+// מרפסת בשקע המזרחי, מול הדלת בקיר הצפוני של השקע
+quadPrism('upper', [[12.91, 17.41], [14.71, 17.41], [14.71, 19.11], [12.91, 19.11]], 3.18, 3.38, M.deck, { t: 'מרפסת בשקע המזרחי', d: 'מעל החצר האנגלית. פרשנות של הדלת והקירות בתוכנית' });
+[[[12.91, 17.41], [12.91, 19.11]], [[12.91, 19.11], [14.71, 19.11]]].forEach(([a, b]) => railLine('upper', a, b, 3.38, 4.38));
+
+/* --- עליית גג ומרפסות גג --- */
+const SU = [[8.28, 6.4], [30.36, 8.58], [30.42, 13.82], [11.4, 13.82]];
+const NU = UP_ALL.slice(2);
+slab('attic', UP_ALL, 6.3, 6.5, { t: 'רצפת עליית הגג', d: '+6.50 = 837.50' }, 'attic');
+wallRing('attic', UP_ALL, 0.25, 6.5, 7.54, [], { t: 'מעקה אבן ומרפסות גג', d: 'קיר החוץ ממשיך עד 7.54 = 838.54 סביב כל הקומה' });
+const ySouthWall = lineY([[8.28, 6.4], [30.36, 8.58]]);
+const yNorthWall = lineY([[14.71, 21.58], [30.97, 20.41]]);
+const yCoreS = lineY(ROOF.S.core), yCoreN = lineY(ROOF.N.core);
+const atticInfo = { t: 'קיר עליית הגג', d: 'סוגר את החלל שמתחת לקשת. מחוץ לו מרפסות גג ב-6.48' };
+const W_ = ROOF.wallWest;
+quadPrism('attic', [[W_ - 0.25, ySouthWall(W_) + 0.2], [W_, ySouthWall(W_) + 0.2], [W_, yNorthWall(W_) - 0.2], [W_ - 0.25, yNorthWall(W_) - 0.2]], 6.5, 7.54, M.stone, atticInfo);
+quadPrism('attic', [[ROOF.S.wallEast, ySouthWall(ROOF.S.wallEast) + 0.2], [ROOF.S.wallEast + 0.25, ySouthWall(ROOF.S.wallEast) + 0.2], [ROOF.S.wallEast + 0.25, PARTY_Y], [ROOF.S.wallEast, PARTY_Y]], 6.5, 7.54, M.stone, atticInfo);
+quadPrism('attic', [[ROOF.N.wallEast, PARTY_Y], [ROOF.N.wallEast + 0.25, PARTY_Y], [ROOF.N.wallEast + 0.25, yNorthWall(ROOF.N.wallEast) - 0.2], [ROOF.N.wallEast, yNorthWall(ROOF.N.wallEast) - 0.2]], 6.5, 7.54, M.stone, atticInfo);
+// משטחי המרפסות: מחוץ לקירות עליית הגג
+const terraces = [clipX(SU, 0, ROOF.S.wallEast), clipX(NU, 0, ROOF.N.wallEast), clipX(SU, W_, 99), clipX(NU, W_, 99)];
+terraces.forEach((poly) => quadPrism('attic', poly, 6.5, 6.52, M.deck, { t: 'מרפסת גג', d: '+6.48 = 837.48, בשני קצות עליית הגג. החלק הקרוב לקיר מקורה בשולי הקשת' }, false));
+
+/* --- גג --- */
+function vaultH(dist, Wd) { const tt = dist / Wd; return 9.0 - 1.46 * tt * tt; }
+function unitVault(side, xE, wallE, yCore, yOuter) {
+  const nu = 56, nv = 26, R = ROOF;
+  const pt = (i, j) => {
+    const x = lerp(xE, R.hipEnd, i / nu);
+    const yc = yCore(x), yo = yOuter(x), Wd = Math.abs(yo - yc);
+    const dist = (j / nv) * (Wd + R.overhang);
+    const k = clamp((R.hipEnd - x) / R.hipW, 0, 1);
+    const h = 7.54 + (vaultH(dist, Wd) - 7.54) * k;
+    return { x, y: yc + side * dist, h, d: dist };
+  };
+  const shell = gridSolid(nu, nv, (i, j) => { const p = pt(i, j); return { x: p.x, y: p.y, top: p.h + 0.16, bot: p.h, u: p.x, v: p.d * 1.15 }; }, M.tile, M.tile);
+  add('roof', shell, { t: 'גג רעפי חרס קמור', d: 'מ-7.54 = 838.54 בקיר החוץ עד 9.00 = 840.00 בליבה. קצה מגולע לרחוב, הטלה 55 ס"מ' });
+  edges(shell, 'roof', 35);
+  // גמלונות: קירות עליית הגג עולים עד פרופיל הקשת
+  [[wallE, 'גמלון מזרחי', false], [ROOF.wallWest - 0.25, 'גמלון לרחוב', true]].forEach(([xg, name, windows]) => {
+    const yo = yOuter(xg), yc = yCore(xg), Wd = Math.abs(yo - yc);
+    const pts = [];
+    for (let j = 0; j <= 20; j++) { const dist = Wd * (1 - j / 20); pts.push([yc + side * dist, vaultH(dist, Wd)]); }
+    pts.push([yc, 7.54], [yo, 7.54]);
+    const shape = new THREE.Shape(pts.map(([y, h]) => new THREE.Vector2(-(y - CY), h)));
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.25, bevelEnabled: false });
+    g.rotateY(Math.PI / 2); g.translate(xg - CX, 0, 0);
+    const gm = new THREE.Mesh(g, [cutMat, M.stone]);
+    add('roof', gm, { t: name, d: 'קיר עליית הגג עולה עד קו הקשת' }); edges(gm, 'roof');
+    const mid = (yc + PARTY_Y) / 2;
+    const win = windows ? [{ a: [xg, mid - 0.35], b: [xg, mid + 0.35], s: 0.25, h: 0.95 }] : [];
+    wallEdge('roof', [xg, yc], [xg, PARTY_Y], [1, 0], 0.25, 7.54, 8.82, win, { t: windows ? 'חזית הליבה לרחוב' : 'קיר הליבה', d: windows ? 'עם חלון עליית הגג, מעל המרפסת המקורה' : 'רצועת הליבה' });
+  });
+  // גג שטוח ברצועת הליבה
+  const x1 = R.coreWest;
+  const core = side < 0 ? [[xE, yCore(xE)], [x1, yCore(x1)], [x1, PARTY_Y], [xE, PARTY_Y]] : [[xE, PARTY_Y], [x1, PARTY_Y], [x1, yCore(x1)], [xE, yCore(xE)]];
+  quadPrism('roof', core, 8.82, 9.0, M.flat, { t: 'גג שטוח', d: '+9.00 = 840.00, רצועת הליבה' });
+}
+unitVault(-1, ROOF.S.xEast, ROOF.S.wallEast, yCoreS, ySouthWall);
+unitVault(1, ROOF.N.xEast, ROOF.N.wallEast, yCoreN, yNorthWall);
+ROOF.chimneys.forEach(([x, y]) => quadPrism('roof', [[x - 0.22, y - 0.22], [x + 0.22, y - 0.22], [x + 0.22, y + 0.22], [x - 0.22, y + 0.22]], 8.9, 10.14, M.flat, { t: 'ארובה', d: 'עד 10.14 = 841.14' }));
+
+/* ---------- פיתוח ושטח ---------- */
+const streetX = (y) => LOT[1][0] + (y - LOT[1][1]) * (LOT[2][0] - LOT[1][0]) / (LOT[2][1] - LOT[1][1]);
+const streetH = (y) => lerp(SITE.street[0], SITE.street[1], clamp((y - 5) / 19, 0, 1));
+const stairLin = (st) => (x) => st.yb + (st.xb - x) / (st.xb - st.xt) * (st.yt - st.yb);
+const stairLine = STAIRS.map((st) => lineY(st.line));
+const TMATS = ['lawn', 'deck', 'pave', 'veg', 'stairs', 'street', 'asphalt', 'ground'];
+function site(x, y) {
+  const p = [x, y];
+  const sx = streetX(y);
+  if (x > sx) return x > sx + 4.2 ? { h: streetH(y) - 0.15, m: 'asphalt' } : { h: streetH(y), m: 'street' };
+  if (!pip(p, LOT)) {
+    // הצד הקרוב: דרום, צפון או מזרח
+    const ds = segDist(p, LOT[0], LOT[1]), dn = segDist(p, LOT[2], LOT[3]);
+    const de = Math.min(segDist(p, LOT[3], LOT[4]), segDist(p, LOT[4], LOT[0]));
+    const toStreet = smooth(clamp((x - 25) / Math.max(1, sx - 25), 0, 1));
+    if (de <= ds && de <= dn) return { h: SITE.eastPath, m: 'ground' };
+    if (ds <= dn) return { h: lerp(SITE.southNeighbor, streetH(y), toStreet), m: 'ground' };
+    return { h: lerp(SITE.northNeighbor, streetH(y), toStreet), m: 'ground' };
+  }
+  for (const cp of CARPORTS) if (pip(p, cp.poly)) return { h: cp.floor, m: 'pave' };
+  if (pip(p, BASE_ALL) && polyDist(p, BASE_ALL) > 0.12) return { h: -2.9, m: 'pave' };
+  if (x > 13.7 && x < 14.7 && y > 17.41 && y < 18.91) return { h: -2.9, m: 'pave' }; // חצר אנגלית
+  for (let k = 0; k < STAIRS.length; k++) {
+    const st = STAIRS[k], ly = stairLine[k](x), lin = stairLin(st)(x);
+    if (x >= st.xt && x <= st.xb) {
+      if (!st.north && y <= ly + st.width) return { h: lin - 0.3, m: 'stairs' };
+      if (st.north && y >= ly) return { h: lin - 0.3, m: 'stairs' };
+      if (x >= st.planterFrom && (st.north ? y >= st.planterTo : y <= st.planterTo)) return { h: lin, m: 'veg' };
+    }
+  }
+  if (x >= 30.3 && y < 7.13) return { h: SITE.southPad, m: 'pave' };
+  if (x >= 30.6 && y > 21.47) return { h: SITE.northPad, m: 'pave' };
+  if ((x >= 22.4 && x < 24.0 && y < 6.8) || (x >= 24 && x <= 30.3 && y >= 21.6 && y <= 22.6) || (x >= 24 && x < 27 && y > 22.6)) return { h: SITE.garden, m: 'pave' };
+  if ((x > 31.7 && x < 35.5 && y > 12.85 && y < 13.8) || (x > 3.3 && x < 8.6 && y > 13.45 && y < 14.2)) return { h: SITE.garden, m: 'veg' };
+  if (polyDist(p, ENT_ALL) <= 1.3) return { h: SITE.garden, m: 'deck' };
+  return { h: SITE.garden, m: 'lawn' };
+}
+function smooth(t) { return t * t * (3 - 2 * t); }
+function terrainShell() {
+  const X0 = -0.5, X1 = 44, Y0 = -1.5, Y1 = 28.5, S = 0.25;
+  const nu = Math.round((X1 - X0) / S), nv = Math.round((Y1 - Y0) / S);
+  const H = [], B = [];
+  for (let i = 0; i <= nu; i++) { H[i] = []; for (let j = 0; j <= nv; j++) H[i][j] = site(X0 + i * S, Y0 + j * S).h; }
+  const r = 2, th = 0.3;
+  for (let i = 0; i <= nu; i++) {
+    B[i] = [];
+    for (let j = 0; j <= nv; j++) {
+      if (i === 0 || j === 0 || i === nu || j === nv) { B[i][j] = SITE.base; continue; }
+      let mn = Infinity;
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) mn = Math.min(mn, H[clamp(i + a, 0, nu)][clamp(j + b, 0, nv)]);
+      B[i][j] = Math.max(SITE.base + 0.02, mn - th);
+    }
+  }
+  const P3 = (i, j, top) => { const [X, Z] = W(X0 + i * S, Y0 + j * S); return [X, top ? H[i][j] : B[i][j], Z]; };
+  const lists = TMATS.map(() => []); const sides = [], bots = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const m = TMATS.indexOf(site(X0 + (i + 0.5) * S, Y0 + (j + 0.5) * S).m);
+    const a = P3(i, j, 1), b = P3(i + 1, j, 1), c = P3(i + 1, j + 1, 1), d = P3(i, j + 1, 1);
+    lists[m].push([a, c, b], [a, d, c]);
+    const A = P3(i, j, 0), Bq = P3(i + 1, j, 0), C = P3(i + 1, j + 1, 0), Dq = P3(i, j + 1, 0);
+    bots.push([A, Bq, C], [A, C, Dq]);
+  }
+  for (let i = 0; i < nu; i++) {
+    sides.push([P3(i, 0, 1), P3(i + 1, 0, 1), P3(i + 1, 0, 0)], [P3(i, 0, 1), P3(i + 1, 0, 0), P3(i, 0, 0)]);
+    sides.push([P3(i + 1, nv, 1), P3(i, nv, 1), P3(i, nv, 0)], [P3(i + 1, nv, 1), P3(i, nv, 0), P3(i + 1, nv, 0)]);
+  }
+  for (let j = 0; j < nv; j++) {
+    sides.push([P3(0, j + 1, 1), P3(0, j, 1), P3(0, j, 0)], [P3(0, j + 1, 1), P3(0, j, 0), P3(0, j + 1, 0)]);
+    sides.push([P3(nu, j, 1), P3(nu, j + 1, 1), P3(nu, j + 1, 0)], [P3(nu, j, 1), P3(nu, j + 1, 0), P3(nu, j, 0)]);
+  }
+  const all = [...lists, sides, bots];
+  // כיוון הנורמלים לפי נפח מסומן
+  let vol = 0;
+  all.flat().forEach(([a, b, c]) => { vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); });
+  const flip = vol < 0;
+  const pos = [], uv = [], geo = new THREE.BufferGeometry();
+  let start = 0;
+  all.forEach((list, gi) => {
+    list.forEach((t) => { (flip ? [t[0], t[2], t[1]] : t).forEach((v) => { pos.push(...v); uv.push(gi === TMATS.length ? v[0] + v[2] : v[0], gi === TMATS.length ? v[1] : v[2]); }); });
+    geo.addGroup(start, list.length * 3, gi); start += list.length * 3;
+  });
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, [...TMATS.map((k) => M[k]), M.earth, M.earth]);
+  add('dev', mesh, { t: 'שטח ופיתוח', d: 'קליפה חלולה בעובי 30 ס"מ, פתוחה לחלל פנימי. מדרון טבעי מהשביל המזרחי 833.00 אל הרחוב 827.25' });
+  return mesh;
+}
+const terrain = terrainShell();
+
+// חניות מקורות: קירות, שער לרחוב וגג ירוק עם רצועת דק
+CARPORTS.forEach((cp) => {
+  const s = cp.poly, sxa = s[1], sxb = s[2];
+  const gx = (y) => sxa[0] + (y - sxa[1]) * (sxb[0] - sxa[0]) / (sxb[1] - sxa[1]);
+  const gate = { a: [gx(cp.gate[0]), cp.gate[0]], b: [gx(cp.gate[1]), cp.gate[1]], s: 0, h: cp.gateTop - cp.floor, noGlass: true };
+  wallRing('dev', s, 0.3, cp.floor, -0.32, [gate], { t: cp.name, d: `${cp.area} מ"ר, בגובה הרחוב. מעליה גג ירוק ודק ב-830.98` });
+  const dg = quadPrism('dev', [[gate.a[0] - 0.05, gate.a[1]], [gate.a[0] + 0.05, gate.a[1]], [gate.b[0] + 0.05, gate.b[1]], [gate.b[0] - 0.05, gate.b[1]]], cp.floor, cp.gateTop, M.door, { t: 'שער חניה', d: cp.name });
+  windowsGroup.push(dg);
+  const dk = clipX(s, 0, 31.7), gr = clipX(s, 31.7, 99);
+  if (dk.length > 2) quadPrism('dev', dk, -0.32, -0.02, M.deck, { t: 'דק על גג החניה', d: 'רצועת דק ברוחב 1.30 לאורך חזית הרחוב של הבית' });
+  if (gr.length > 2) quadPrism('dev', gr, -0.32, -0.02, M.veg, { t: 'גג ירוק', d: 'דשא מעל החניה המקורה, 830.98' });
+});
+// קירות החצר האנגלית
+wallRing('dev', [[13.7, 17.41], [14.7, 17.41], [14.7, 18.91], [13.7, 18.91]], 0.15, -2.9, 0.1, [], { t: 'חצר אנגלית', d: 'פיר אור למרתף, תחתית −2.90' });
+
+function railLine(id, a, b, y0, y1) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]); const n = [-(b[1] - a[1]) / L * 0.05, (b[0] - a[0]) / L * 0.05];
+  const m = prism([a, b, [b[0] + n[0], b[1] + n[1]], [a[0] + n[0], a[1] + n[1]]], y0, y1, M.rail, M.rail);
+  m.castShadow = false; add(id, m, { t: 'מעקה זכוכית', d: `עד ${(y1 + ZERO_ABS).toFixed(2)}` });
+}
+[[[26.0, 7.08], [35.34, 7.13]], [[35.34, 7.13], [35.41, 12.73]], [[35.41, 12.73], [35.51, 14.83]], [[35.51, 14.83], [36.04, 21.04]], [[36.04, 21.04], [30.6, 21.45]]]
+  .forEach(([a, b]) => railLine('dev', a, b, -0.02, 1.04));
+function wallLine(p, q, thick, bot, top, info) {
+  const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const n = [-(q[1] - p[1]) / L * thick, (q[0] - p[0]) / L * thick];
+  quadPrism('dev', [p, q, [q[0] + n[0], q[1] + n[1]], [p[0] + n[0], p[1] + n[1]]], bot, top, M.wall, info);
+}
+const lotAt = (a, b, x) => [x, a[1] + (x - a[0]) * (b[1] - a[1]) / (b[0] - a[0])];
+const existing = { t: 'קיר פיתוח קיים', d: 'עד +2.43 = 833.43, תומך את השביל המזרחי' };
+const fence = { t: 'גדר', d: 'עד +1.20 = 832.20' };
+wallLine(LOT[4], LOT[0], 0.3, -0.6, 2.43, existing);
+wallLine(LOT[3], LOT[4], 0.3, -0.6, 2.43, existing);
+wallLine(LOT[0], lotAt(LOT[0], LOT[1], 7.0), -0.25, -1.2, 2.43, existing);
+wallLine(lotAt(LOT[0], LOT[1], 7.0), lotAt(LOT[0], LOT[1], 24.0), -0.2, -1.2, 1.2, fence);
+wallLine(lotAt(LOT[3], LOT[2], 15.0), LOT[3], -0.25, -2.4, 2.43, existing);
+wallLine(lotAt(LOT[3], LOT[2], 27.0), lotAt(LOT[3], LOT[2], 15.0), -0.2, -2.4, 1.2, fence);
+wallLine([30.42, 13.75], [35.45, 13.75], 0.15, -0.3, 1.2, { t: 'גדר בין היחידות', d: 'על גג החניות, עד +1.20 = 832.20' });
+
+// מדרגות: רום אחר רום, יושבות על קליפת השטח
+STAIRS.forEach((st, k) => {
+  const rise = (st.yt - st.yb) / st.n, run = (st.xb - st.xt) / st.n, ly = stairLine[k], lin = stairLin(st);
+  for (let i = 1; i <= st.n; i++) {
+    const xa = st.xb - i * run, xb = st.xb - (i - 1) * run;
+    const q = st.north
+      ? [[xa, ly(xa)], [xb, ly(xb)], [xb, ly(xb) + st.width], [xa, ly(xa) + st.width]]
+      : [[xa, ly(xa)], [xb, ly(xb)], [xb, ly(xb) + st.width], [xa, ly(xa) + st.width]];
+    quadPrism('dev', q, lin(xb) - 0.35, st.yb + i * rise, M.stairs, { t: st.name, d: `${st.n} רומים של ${(rise * 100).toFixed(1)} ס"מ, מ-${(st.yb + ZERO_ABS).toFixed(2)} אל ${(st.yt + ZERO_ABS).toFixed(2)}` });
+  }
+});
+
+/* --- הקשר --- */
+const pole = box(37.2, 37.35, 14.9, 15.05, streetH(15), streetH(15) + 4.5, M.door);
 add('context', pole, { t: 'עמוד תאורה', d: 'מסומן בתוכנית' });
 
 /* --- נטיעות --- */
 function tree(t) {
   const [X, Z] = W(t.x, t.y);
-  const baseY = t.real ? -3.6 : -0.08;
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, t.h * 0.45, 8), M.trunk);
-  trunk.position.set(X, baseY + t.h * 0.225, Z);
+  const baseY = site(t.x, t.y).h;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, t.h * 0.5, 10), M.trunk);
+  trunk.position.set(X, baseY + t.h * 0.25 - 0.05, Z);
   const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(t.r, 1), M.tree);
   crown.position.set(X, baseY + t.h - t.r * 0.8, Z); crown.scale.y = 0.9;
   const info = t.real ? { t: 'עץ רחוב', d: 'מסומן בתוכנית' } : { t: 'עץ בגינה', d: 'איור להמחשה, לא מתוך ההיתר' };
@@ -410,11 +542,11 @@ function tree(t) {
 TREES.forEach(tree);
 SHRUBS.forEach(([x, y]) => {
   const [X, Z] = W(x, y);
-  const onRoof = x > 30;
   const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), M.tree);
-  m.position.set(X, (onRoof ? -0.06 : -0.08) + 0.3, Z); m.scale.y = 0.75;
+  m.position.set(X, site(x, y).h + 0.28, Z); m.scale.y = 0.75;
   add('plants', m, { t: 'שיח', d: 'איור להמחשה בערוגות, לא מתוך ההיתר' });
 });
+
 
 /* --- תוויות מפלסים --- */
 const levelLabels = {};
@@ -430,7 +562,7 @@ LEVELS.forEach((L) => {
 });
 // חץ צפון על הקרקע
 const north = document.createElement('div'); north.className = 'north3d'; north.textContent = 'צ';
-const northObj = new CSS2DObject(north); northObj.position.set(...[W(6, 27.5)[0], -3.9, W(6, 27.5)[1]]);
+const northObj = new CSS2DObject(north); northObj.position.set(W(6, 27.5)[0], site(6, 27.5).h + 0.1, W(6, 27.5)[1]);
 groups.context.add(northObj);
 
 /* ---------- מצלמות ---------- */
@@ -510,7 +642,7 @@ function applyExplode() {
   ORDER.forEach((id, i) => { groups[id].position.y = explode * (i + 1); });
   // תוכנית הקומה על החתך: מוצגת כשהקומות מופרדות או לפי בחירה
   const showPlans = state.plans === 'on' || (state.plans === 'auto' && explode > 0.6);
-  levelCaps.forEach(({ mesh, id }) => { mesh.material[0] = showPlans && planMats[id] ? planMats[id] : capPlain; });
+  levelCaps.forEach(({ mesh, id }) => { mesh.material[0] = showPlans && planMats[id] ? planMats[id] : cutMat; });
   Object.entries(levelLabels).forEach(([id, o]) => { o.visible = state.labels && groups[id].visible && (explode > 0.3 || !!state.isolate); });
 }
 
@@ -638,17 +770,34 @@ function updateScaleNote() {
   const box3 = new THREE.Box3();
   ['dev', ...ORDER].forEach((id) => box3.expandByObject(groups[id]));
   const s = box3.getSize(new THREE.Vector3());
+  const v = printVolume() * k * k * k / 1000; // סמ"ק
+  const solid = s.x * s.z * (s.y * 0.45) * k * k * k / 1000;
   document.getElementById('scaleNote').innerHTML =
-    `מודל שלם: <b>${(s.x * k).toFixed(0)} × ${(s.z * k).toFixed(0)} × ${(s.y * k).toFixed(0)} מ"מ</b>. קיר של 25 ס"מ יודפס ב-${(0.25 * k).toFixed(1)} מ"מ.`;
+    `מודל שלם: <b>${(s.x * k).toFixed(0)} × ${(s.z * k).toFixed(0)} × ${(s.y * k).toFixed(0)} מ"מ</b>. קיר חוץ של 30 ס"מ יודפס ב-${(0.3 * k).toFixed(1)} מ"מ.<br>נפח חומר משוער: <b>${v.toFixed(0)} סמ"ק</b>, כ-${Math.round(100 * v / solid)}% ממודל מלא.`;
 }
 
+function printVolume() {
+  let vol = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  collectMeshes(['dev', ...ORDER]).forEach((m) => {
+    const p = m.geometry.attributes.position, idx = m.geometry.index;
+    const n = idx ? idx.count : p.count; let mv = 0;
+    for (let i = 0; i < n; i += 3) {
+      const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(p, i0).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(p, i1).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(p, i2).applyMatrix4(m.matrixWorld);
+      mv += a.dot(b.clone().cross(c)) / 6;
+    }
+    vol += Math.abs(mv);
+  });
+  return Math.abs(vol);
+}
 function collectMeshes(groupIds) {
   const out = [];
   groupIds.forEach((id) => {
     groups[id].updateMatrixWorld(true);
     groups[id].traverse((o) => {
       if (!o.isMesh || !o.visible || !visibleChain(o)) return;
-      if (o.material === M.rail || o.material?.[0] === M.rail) return; // מעקה זכוכית דק מדי להדפסה
+      const m0 = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (m0 === M.rail || m0 === M.glass || m0 === M.door) return; // זכוכית ושערים: הפתח נשאר פתוח בהדפסה
       out.push(o);
     });
   });
