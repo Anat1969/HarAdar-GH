@@ -3,12 +3,12 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { STLExporter } from './vendor/STLExporter.js';
 import { CSS2DRenderer, CSS2DObject } from './vendor/CSS2DRenderer.js';
 import {
-  LOT, BASE_ALL, ENT_ALL, UP_ALL, PARTY_Y, CARPORTS, OPENINGS, ROOF, LEVELS, PLAN_FRAME, SITE, STAIRS, TREES, SHRUBS, ZERO_ABS, LIGHTWELLS, DECK_PADS,
+  LOT, BASE_ALL, ENT_ALL, UP_ALL, PARTY_Y, CARPORTS, OPENINGS, ROOF, LEVELS, PLAN_FRAME, SITE, STAIRS, TREES, SHRUBS, ZERO_ABS, LIGHTWELLS, DECK_PADS, PARTY_FENCE, BASEMENT_ENTRY,
 } from './model.js';
 
 const CX = 20, CY = 14; // מרכז המגרש בעולם
 const W = (x, y) => [x - CX, y - CY];
-const VERSION = '2.1 · 06.12.2026';
+const VERSION = '2.2 · 06.12.2026';
 
 /* ---------- חומרים ---------- */
 function canvasTex(draw, size = 256) {
@@ -70,7 +70,7 @@ mat('deck', 'דק עץ', '#a87a4c', { map: deckTex });
 mat('pave', 'ריצוף ומשטחי חניה', '#bdb7ab', { map: paveTex });
 mat('stairs', 'מדרגות אבן', '#cbbfa6');
 mat('lawn', 'ערוגות וגינה', '#9db077');
-mat('veg', 'צמחייה וגג ירוק', '#6f8f52');
+mat('veg', 'צמחייה וערוגות', '#6f8f52');
 mat('wall', 'קירות פיתוח וגדרות', '#c4b596', { map: stoneTex });
 mat('earth', 'קרקע (חתך)', '#9a856b');
 mat('ground', 'קרקע טבעית, שביל ומגרשים שכנים', '#cdc3ab');
@@ -316,6 +316,8 @@ const partyWall = (id, x0, x1, y0, y1, info) => quadPrism(id, [[x0, PARTY_Y - 0.
 slab('basement', BASE_ALL, -3.1, -2.9, { t: 'רצפת מרתף', d: '−2.90 = 828.10' }, 'basement');
 wallRing('basement', BASE_ALL, 0.3, -2.9, -0.2, [
   { a: [11.05, 6.67], b: [12.5, 6.81], s: 0, h: 2.3 }, { a: [13.75, 17.4], b: [14.65, 17.4], s: 0, h: 2.3 }, { a: [14.7, 17.5], b: [14.7, 18.86], s: 0, h: 2.3 },
+  { a: [14.88, 7.08], b: [16.39, 7.23], s: 0, h: 2.3 }, { a: [10.06, 10.75], b: [10.66, 12.13], s: 0, h: 2.3 },
+  { a: BASEMENT_ENTRY.door.a, b: BASEMENT_ENTRY.door.b, s: 0, h: BASEMENT_ENTRY.door.h, noGlass: true },
 ], { t: 'קירות מרתף', d: 'מתחת למפלס הגינה. היחידה הדרומית נגמרת ב-x=28.22, לפניה החניה' });
 partyWall('basement', 11.45, 28.25, -2.9, -0.2, { t: 'קיר משותף', d: 'בין שתי היחידות' });
 
@@ -407,7 +409,7 @@ function site(x, y) {
     if (ds <= dn) return { h: lerp(SITE.southNeighbor, streetH(y), toStreet), m: 'ground' };
     return { h: lerp(SITE.northNeighbor, streetH(y), toStreet), m: 'ground' };
   }
-  for (const cp of CARPORTS) if (pip(p, cp.poly)) return { h: cp.floor, m: 'pave' };
+  for (const cp of CARPORTS) if (pip(p, cp.poly)) return { h: carportFloor(cp, x), m: 'pave' };
   if (pip(p, BASE_ALL) && polyDist(p, BASE_ALL) > 0.12) return { h: -2.9, m: 'pave' };
   for (const lw of LIGHTWELLS) if (pip(p, lw.inner)) return { h: -2.9, m: 'pave' };
   for (let k = 0; k < STAIRS.length; k++) {
@@ -418,13 +420,20 @@ function site(x, y) {
       if (x >= st.planterFrom && (st.north ? y >= st.planterTo : y <= st.planterTo)) return { h: lin, m: 'veg' };
     }
   }
+  // מעל החלל החדש שליד המדרגות: שביל מרוצף במפלס הגינה
+  if (x >= BASEMENT_ENTRY.room.x0 && x < BASEMENT_ENTRY.room.x1 && y < BASEMENT_ENTRY.room.yN) return x >= 30.0 ? { h: SITE.southPad, m: 'pave' } : { h: SITE.garden, m: 'pave' };
   if (x >= 30.3 && y < 7.13) return { h: SITE.southPad, m: 'pave' };
   if (x >= 30.6 && y > 21.47) return { h: SITE.northPad, m: 'pave' };
   // ריצוף בחזית: רצועת הרחוב, המרפסת המקורה, שבילי הכניסה מראש המדרגות
   if ((x >= 28.3 && y > 12.7 && y < 14.85) || (x >= 25.42 && x <= 30.3 && y >= 19.3 && y < 21.6) || (x >= 22.4 && x <= 28.3 && y >= 6.8 && y <= ySouthWall(x) + 0.2)) return { h: SITE.garden, m: 'pave' };
   if ((x >= 22.4 && x < 24.0 && y < 6.8) || (x >= 24 && x <= 30.3 && y >= 21.6 && y <= 22.6) || (x >= 24 && x < 27 && y > 22.6)) return { h: SITE.garden, m: 'pave' };
-  if ((x > 31.7 && x < 35.5 && y > 12.85 && y < 13.8) || (x > 3.3 && x < 8.6 && y > 13.45 && y < 14.2)) return { h: SITE.garden, m: 'veg' };
+  // ערוגות צמחייה משני צדי קיר הגדר בחצר האחורית (מהתוכנית)
+  if (x > 3.3 && x < 12.5 && y > 13.0 && y < 14.6) return { h: SITE.garden, m: 'veg' };
   return { h: SITE.garden, m: 'lawn' };
+}
+function carportFloor(cp, x) {
+  if (cp.floorIn === undefined) return cp.floor;
+  return lerp(cp.floorIn, cp.floor, smooth(clamp((x - 30) / 5.3, 0, 1)));
 }
 function smooth(t) { return t * t * (3 - 2 * t); }
 function terrainShell() {
@@ -479,18 +488,33 @@ function terrainShell() {
 }
 const terrain = terrainShell();
 
-// חניות מקורות: קירות, שער לרחוב וגג ירוק עם רצועת דק
+// חניות מקורות: קירות, שער לרחוב, ומעליהן החצר הקדמית מרוצפת כולה
 CARPORTS.forEach((cp) => {
   const s = cp.poly, sxa = s[1], sxb = s[2];
   const gx = (y) => sxa[0] + (y - sxa[1]) * (sxb[0] - sxa[0]) / (sxb[1] - sxa[1]);
   const gate = { a: [gx(cp.gate[0]), cp.gate[0]], b: [gx(cp.gate[1]), cp.gate[1]], s: 0, h: cp.gateTop - cp.floor, noGlass: true };
-  wallRing('dev', s, 0.3, cp.floor, -0.32, [gate], { t: cp.name, d: `${cp.area} מ"ר, בגובה הרחוב. מעליה גג ירוק ודק ב-830.98` });
+  const ops = [gate];
+  if (cp.id === 'S') {
+    const E = BASEMENT_ENTRY;
+    // מעבר ברוחב 1.00 בקיר הדרומי, מראש משטח החניה הפתוח; ודלת הכניסה למרתף בפינה הצפונית־מזרחית
+    ops.push({ a: E.passage.a, b: E.passage.b, s: 0, h: -0.32 - cp.floor, noGlass: true });
+    ops.push({ a: E.door.a, b: E.door.b, s: 0, h: E.steps.to + E.door.h - cp.floor, noGlass: true });
+  }
+  wallRing('dev', s, 0.3, cp.floor, -0.32, ops, { t: cp.name, d: `${cp.area} מ"ר, בגובה הרחוב. מעליה החצר הקדמית, מרוצפת, ב-830.98` });
   const dg = quadPrism('dev', [[gate.a[0] - 0.05, gate.a[1]], [gate.a[0] + 0.05, gate.a[1]], [gate.b[0] + 0.05, gate.b[1]], [gate.b[0] - 0.05, gate.b[1]]], cp.floor, cp.gateTop, M.door, { t: 'שער חניה', d: cp.name });
   windowsGroup.push(dg);
-  const dk = clipX(s, 0, 31.7), gr = clipX(s, 31.7, 99);
-  if (dk.length > 2) quadPrism('dev', dk, -0.32, -0.02, M.pave, { t: 'ריצוף בחזית', d: 'רצועה מרוצפת לאורך חזית הרחוב, עם הכניסה לבית' });
-  if (gr.length > 2) quadPrism('dev', gr, -0.32, -0.02, M.veg, { t: 'גג ירוק', d: 'דשא מעל החניה המקורה, 830.98' });
+  quadPrism('dev', s, -0.32, -0.02, M.pave, { t: 'חצר קדמית מרוצפת', d: 'מעל החניה המקורה, במפלס 830.98. אין בה גינון' });
 });
+// הכניסה למרתף הדרומי: דלת בפינת החניה ושלוש מדרגות
+{
+  const E = BASEMENT_ENTRY, st = E.steps, run = (st.x1 - st.x0) / st.n, rise = (st.to - st.from) / st.n;
+  for (let i = 0; i < st.n; i++) {
+    quadPrism('dev', [[27.95, st.y0], [st.x1 - i * run, st.y0], [st.x1 - i * run, st.y1], [27.95, st.y1]], st.from - 0.3, st.from + (i + 1) * rise, M.stairs,
+      { t: 'מדרגות הכניסה למרתף', d: `${st.n} רומים מ-${(st.from + ZERO_ABS).toFixed(2)} אל ${(st.to + ZERO_ABS).toFixed(2)}, בפינת החניה` });
+  }
+  const dd = quadPrism('dev', [[27.98, E.door.a[1]], [28.04, E.door.a[1]], [28.04, E.door.b[1]], [27.98, E.door.b[1]]], st.to, st.to + E.door.h, M.door, { t: 'דלת הכניסה לדירת המרתף', d: 'מתוך החניה הדרומית, רוחב 90 ס"מ' });
+  windowsGroup.push(dd);
+}
 // דק רק בכניסה האחורית ובכניסות הצידיות, בקווים מדויקים מעל הגינון
 DECK_PADS.forEach((dp) => quadPrism('dev', dp.poly, -0.08, 0.02, M.deck, { t: dp.name, d: 'דק עץ במפלס הגינה 830.98, מול הפתח' }));
 // חצרות אנגליות: קירות הפיר וסורג מעליו
@@ -525,7 +549,31 @@ wallLine(LOT[0], lotAt(LOT[0], LOT[1], 7.0), -0.25, -1.2, 2.43, existing);
 wallLine(lotAt(LOT[0], LOT[1], 7.0), lotAt(LOT[0], LOT[1], 24.0), -0.2, -1.2, 1.2, fence);
 wallLine(lotAt(LOT[3], LOT[2], 15.0), LOT[3], -0.25, -2.4, 2.43, existing);
 wallLine(lotAt(LOT[3], LOT[2], 27.0), lotAt(LOT[3], LOT[2], 15.0), -0.2, -2.4, 1.2, fence);
-wallLine([30.42, 13.75], [35.45, 13.75], 0.15, -0.3, 1.2, { t: 'גדר בין היחידות', d: 'על גג החניות, עד +1.20 = 832.20' });
+const partyInfo = { t: 'קיר גדר בין שתי היחידות', d: 'חוצה את המגרש לשניים בהמשך הקיר המשותף, עד +1.20 = 832.20' };
+wallLine(PARTY_FENCE.back[0], PARTY_FENCE.back[1], 0.2, -0.6, PARTY_FENCE.top, partyInfo);
+wallLine(PARTY_FENCE.front[0], PARTY_FENCE.front[1], 0.2, -0.3, PARTY_FENCE.top, partyInfo);
+
+// החלל החדש שליד המדרגות הדרומיות (אדום בתוכנית המרתף): קיר צמוד למדרגות, קיר מערבי וקיר צפוני
+// בהמשך הקיר הדרומי של החניה. הקיר הישן שבראש המשטח נהרס, ובמקומו פתח
+{
+  const R = BASEMENT_ENTRY.room, st = STAIRS[0], ly = stairLine[0];
+  const e = (x) => [x, ly(x) + st.width];
+  const roomInfo = { t: 'קיר החלל שליד המדרגות', d: 'בנייה חדשה לפי ההיתר. מעליו שביל מרוצף במפלס 830.98' };
+  wallLine(e(R.x0), e(R.x1), R.wall, -3.9, SITE.garden, roomInfo);
+  wallLine([R.x0, R.yN], [R.x0 + R.wall, R.yN], e(R.x0)[1] - R.yN, -3.3, SITE.garden, roomInfo);
+  wallLine([R.x0, R.yN], [28.21, R.yN], R.wall, -3.6, SITE.garden, roomInfo);
+  // הפתח לרחוב: משקוף מעל, ודלת
+  const y0 = e(30.0)[1] + R.wall, y1 = R.yN;
+  quadPrism('dev', [[29.72, y0], [30.0, y0], [30.0, y1], [29.72, y1]], SITE.southPad + 2.2, SITE.garden, M.wall, roomInfo);
+  const rd = quadPrism('dev', [[30.0, y0], [30.04, y0], [30.04, y1], [30.0, y1]], SITE.southPad, SITE.southPad + 2.2, M.door, { t: 'פתח החלל שליד המדרגות', d: 'בראש משטח החניה הפתוח, 827.25' });
+  windowsGroup.push(rd);
+  // מעקה סורג אופקי על הקיר, לאורך השביל
+  const beams = [], P = (x, h) => { const [X, Z] = W(x, ly(x) + st.width + 0.1); return [X, h, Z]; };
+  const n = Math.round((R.x1 - R.x0) / 0.12);
+  for (let i = 0; i <= n; i++) { const x = R.x0 + (i / n) * (R.x1 - R.x0); beams.push([P(x, SITE.garden), P(x, SITE.garden + 0.95), 0.025]); }
+  beams.push([P(R.x0, SITE.garden + 0.95), P(R.x1, SITE.garden + 0.95), 0.05]);
+  barsMesh('dev', beams, M.iron, { t: 'מעקה סורג', d: 'בראש הקיר שמעל המדרגות, גובה 95 ס"מ' });
+}
 
 // מדרגות: רום אחר רום, יושבות על קליפת השטח
 STAIRS.forEach((st, k) => {
@@ -910,4 +958,4 @@ resize();
 refreshVisibility();
 setView('iso', false);
 requestAnimationFrame(loop);
-window.__model = { groups, setView, exportSTL, meshesToSTL, collectMeshes, animateExplode, setPlans, state, refreshVisibility };
+window.__model = { camera: () => camera, controls: () => controls, groups, setView, exportSTL, meshesToSTL, collectMeshes, animateExplode, setPlans, state, refreshVisibility };
